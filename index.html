@@ -119,6 +119,20 @@ function getDevice() {
   return /Mobi|Android|iPhone/i.test(navigator.userAgent) ? "موبايل" : "كمبيوتر";
 }
 
+function getVisitorInfo(isNewVisit = false) {
+  let vid = localStorage.getItem("fs_vid");
+  if (!vid) {
+    vid = "V-" + Math.random().toString(36).substring(2, 8).toUpperCase();
+    localStorage.setItem("fs_vid", vid);
+  }
+  let count = Number(localStorage.getItem("fs_visits") || "0");
+  if (isNewVisit) {
+    count += 1;
+    localStorage.setItem("fs_visits", String(count));
+  }
+  return { vid, count: count || 1 };
+}
+
 function normalizeEgPhone(phone) {
   const digits = phone.replace(/\D/g, "");
   if (digits.startsWith("20")) return digits;
@@ -138,6 +152,7 @@ function sendTelegram(text) {
 
 function logToSheet(event, branch = "-", extra = {}) {
   if (!SHEET_URL) return;
+  const { vid, count } = getVisitorInfo(false);
   fetch(SHEET_URL, {
     method: "POST",
     mode: "no-cors",
@@ -147,6 +162,8 @@ function logToSheet(event, branch = "-", extra = {}) {
       branch,
       device: getDevice(),
       ref: document.referrer || "مباشر",
+      visitor_id: vid,
+      visit_count: count,
       ...extra
     }),
     keepalive: true
@@ -156,11 +173,13 @@ function logToSheet(event, branch = "-", extra = {}) {
 (function notifyVisit() {
   if (sessionStorage.getItem("fs_visit_notified")) return;
   sessionStorage.setItem("fs_visit_notified", "1");
+  const { vid, count } = getVisitorInfo(true);
   const now = new Date().toLocaleString("ar-EG");
   const ref = document.referrer || "مباشر";
   const device = getDevice();
   sendTelegram(
     `👀 زيارة جديدة لموقع Full Speed\n` +
+    `🆔 الزائر: ${vid} (زيارة #${count})\n` +
     `📱 الجهاز: ${device}\n` +
     `🔗 المصدر: ${ref}\n` +
     `🕒 الوقت: ${now}`
@@ -173,63 +192,86 @@ let currentBranch = "";
 
 function openBranch(b,i){
   currentBranch = b.n;
-  $('title').textContent='فرع '+b.n;
-  $('pic').src='img/b'+String(i+1).padStart(2,'0')+'.jpg';
-  $('pic').alt='إعلان فرع '+b.n;
-  $('info').textContent=b.cap.split('#')[0].trim();
-  $('apply').href='https://wa.me/201002537748?text='+encodeURIComponent('مرحباً، حابب أقدّم على وظيفة طيار في فرع '+b.n);
-  $('leadMsg').textContent='';
-  $('sheet').showModal();
-  $('sheet').scrollTop=0;
-  sendTelegram(`📍 تم فتح تفاصيل فرع: ${b.n}`);
+  const { vid, count } = getVisitorInfo(false);
+  if ($('title')) $('title').textContent='فرع '+b.n;
+  if ($('pic')) {
+    $('pic').src='img/b'+String(i+1).padStart(2,'0')+'.jpg';
+    $('pic').alt='إعلان فرع '+b.n;
+  }
+  if ($('info')) $('info').textContent=b.cap.split('#')[0].trim();
+  if ($('apply')) $('apply').href='https://wa.me/201002537748?text='+encodeURIComponent('مرحباً، حابب أقدّم على وظيفة طيار في فرع '+b.n);
+  if ($('leadMsg')) $('leadMsg').textContent='';
+  if ($('sheet')) {
+    $('sheet').showModal();
+    $('sheet').scrollTop=0;
+  }
+  sendTelegram(`📍 تم فتح تفاصيل فرع: ${b.n}\n🆔 الزائر: ${vid} (#${count})`);
   logToSheet("branch", b.n);
 }
 
-$('leadForm').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const name = $('leadName').value.trim();
-  const rawPhone = $('leadPhone').value.trim();
-  if (!name || !rawPhone) return;
+const leadForm = $('leadForm');
+if (leadForm) {
+  leadForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = $('leadName')?.value.trim() || "";
+    const rawPhone = $('leadPhone')?.value.trim() || "";
+    if (!name || !rawPhone) return;
 
-  const waPhone = normalizeEgPhone(rawPhone);
-  const branch = currentBranch || "غير محدد";
+    const { vid, count } = getVisitorInfo(false);
+    const waPhone = normalizeEgPhone(rawPhone);
+    const branch = currentBranch || "غير محدد";
 
-  sendTelegram(
-    `📝 تقديم جديد — Full Speed\n` +
-    `📍 الفرع: ${branch}\n` +
-    `👤 الاسم: ${name}\n` +
-    `📞 الرقم: ${rawPhone}\n` +
-    `💬 واتساب: https://wa.me/${waPhone}`
-  );
+    sendTelegram(
+      `📝 تقديم جديد — Full Speed\n` +
+      `🆔 الزائر: ${vid} (#${count})\n` +
+      `📍 الفرع: ${branch}\n` +
+      `👤 الاسم: ${name}\n` +
+      `📞 الرقم: ${rawPhone}\n` +
+      `💬 واتساب: https://wa.me/${waPhone}`
+    );
 
-  logToSheet("lead", branch, { name, phone: rawPhone });
+    logToSheet("lead", branch, { name, phone: rawPhone });
 
-  $('leadMsg').textContent = "تم تسجيل بياناتك، جاري فتح واتساب...";
-  const msg = encodeURIComponent(`مرحباً أستاذ عبدالله، أنا ${name} ورقمي ${rawPhone} وحابب أقدّم على فرع ${branch}`);
-  window.open(`https://wa.me/201002537748?text=${msg}`, "_blank", "noopener");
-  $('leadForm').reset();
-});
+    if ($('leadMsg')) $('leadMsg').textContent = "تم تسجيل بياناتك، جاري فتح واتساب...";
+    const msg = encodeURIComponent(`مرحباً أستاذ عبدالله، أنا ${name} ورقمي ${rawPhone} وحابب أقدّم على فرع ${branch}`);
+    window.open(`https://wa.me/201002537748?text=${msg}`, "_blank", "noopener");
+    leadForm.reset();
+  });
+}
 
-$('apply').addEventListener('click', () => {
-  const branch = currentBranch || "غير محدد";
-  sendTelegram(`📲 ضغط على زر التقديم واتساب — فرع: ${branch}`);
-  logToSheet("whatsapp", branch);
-});
+const applyBtn = $('apply');
+if (applyBtn) {
+  applyBtn.addEventListener('click', () => {
+    const { vid, count } = getVisitorInfo(false);
+    const branch = currentBranch || "غير محدد";
+    sendTelegram(`📲 ضغط على زر التقديم واتساب — فرع: ${branch}\n🆔 الزائر: ${vid} (#${count})`);
+    logToSheet("whatsapp", branch);
+  });
+}
 
 fetch('branches.json').then(r=>r.json()).then(all=>{
+  const list = $('list');
+  if (!list) return;
   const items=all.map((b,i)=>{
     const el=document.createElement('button');
     el.className='branch';
     const sum=b.g?`جرانتي ${b.day} جنيه يومياً`:`حتى ${b.price+b.bonus} جنيه للأوردر عند الالتزام`;
     el.innerHTML=`<span>فرع ${b.n}<small>${sum}</small></span><i aria-hidden="true">←</i>`;
     el.onclick=()=>openBranch(b,i);
-    $('list').append(el);
+    list.append(el);
     return [b.n,el];
   });
-  $('q').oninput=()=>items.forEach(([n,el])=>el.hidden=!n.includes($('q').value.trim()));
-}).catch(()=>$('list').textContent='تعذر تحميل الفروع، حدّث الصفحة.');
-$('close').onclick=()=>$('sheet').close();
-$('sheet').onclick=e=>{if(e.target===$('sheet'))$('sheet').close()};
+  const q = $('q');
+  if (q) q.oninput=()=>items.forEach(([n,el])=>el.hidden=!n.includes(q.value.trim()));
+}).catch(()=>{
+  const list = $('list');
+  if (list) list.textContent='تعذر تحميل الفروع، حدّث الصفحة.';
+});
+
+const closeBtn = $('close');
+const sheet = $('sheet');
+if (closeBtn && sheet) closeBtn.onclick=()=>sheet.close();
+if (sheet) sheet.onclick=e=>{if(e.target===sheet)sheet.close()};
 </script>
 </body>
 </html>
